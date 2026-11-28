@@ -619,6 +619,73 @@ def test_main_reports_hdhomerun_error_without_falling_back_to_raw_stream(tmp_pat
     assert "HDHomeRun error: boom" in captured.err
 
 
+_TNT_XMLTV = """<tv><channel id="TNT.2.uk"><display-name>TNT Sports 2 HD</display-name></channel>
+<programme channel="TNT.2.uk" start="20260101000000 +0000" stop="20260101010000 +0000"><title>Snooker</title></programme>
+<channel id="Other.uk"><display-name>Other</display-name></channel></tv>"""
+
+
+def _run_direct_stream(tmp_path, monkeypatch, *extra, playlist=None):
+    played = {}
+    monkeypatch.setattr("tvdinner.cli.load_playlist", lambda url: playlist)
+    monkeypatch.setattr("tvdinner.cli.play_stream", lambda url, **kwargs: played.update(kwargs, url=url) or 0)
+    epg_path = tmp_path / "epg.xml"
+    epg_path.write_text(_TNT_XMLTV)
+    argv = ["http://example.com/s.m3u8", "--no-log", "--no-epg-cache"]
+    for flag in ("epg-shifts", "favorites", "schedule-file", "playback-positions-file"):
+        argv += [f"--{flag}", str(tmp_path / f"{flag}.json")]
+    assert main([*argv, *(str(epg_path) if arg == "EPG" else arg for arg in extra)]) == 0
+    return played
+
+
+def test_main_warns_that_epg_is_ignored_for_a_direct_stream(tmp_path, monkeypatch, capsys):
+    played = _run_direct_stream(tmp_path, monkeypatch, "--epg", "EPG")
+    assert "epg_loader" not in played
+    assert "--epg ignored" in capsys.readouterr().err
+
+
+def test_main_does_not_warn_for_a_direct_stream_without_epg(tmp_path, monkeypatch, capsys):
+    _run_direct_stream(tmp_path, monkeypatch)
+    assert "ignored" not in capsys.readouterr().err
+
+
+def test_main_warns_that_epg_channel_needs_epg(tmp_path, monkeypatch, capsys):
+    played = _run_direct_stream(tmp_path, monkeypatch, "--epg-channel", "TNT.2.uk")
+    assert "epg_loader" not in played
+    assert "needs --epg" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("epg_channel", ["TNT.2.uk", "TNT Sports 2 HD", "'TNT.2.uk'"])
+def test_main_epg_channel_gives_a_direct_stream_a_guide(tmp_path, monkeypatch, capsys, epg_channel):
+    played = _run_direct_stream(
+        tmp_path, monkeypatch, "--epg", "EPG", "--epg-channel", epg_channel, "--channel", "whatever"
+    )
+    channel = played["channel"]
+    assert played["url"] == channel.url == "http://example.com/s.m3u8"
+    assert played["channels"] == [channel]
+
+    epg = played["epg_loader"]()
+
+    assert [p.title for p in epg.schedule_for(channel.tvg_id, channel.tvg_name)] == ["Snooker"]
+    assert channel.name == "TNT Sports 2 HD"
+    assert "ignored" not in capsys.readouterr().err
+
+
+def test_main_epg_channel_not_in_the_feed_warns_and_still_plays(tmp_path, monkeypatch, capsys):
+    played = _run_direct_stream(tmp_path, monkeypatch, "--epg", "EPG", "--epg-channel", "Nope")
+    played["epg_loader"]()
+    assert played["channel"].name == "Nope"
+    assert "No channel matching --epg-channel 'Nope'" in capsys.readouterr().err
+
+
+def test_main_epg_channel_is_ignored_for_a_playlist(tmp_path, monkeypatch, capsys):
+    playlist = Playlist(channels=[Channel(name="One", url="http://example.com/1")])
+    played = _run_direct_stream(
+        tmp_path, monkeypatch, "--epg", "EPG", "--epg-channel", "TNT.2.uk", playlist=playlist
+    )
+    assert played["channel"].name == "One"
+    assert "--epg-channel ignored" in capsys.readouterr().err
+
+
 def test_main_prints_loading_message_for_a_plain_m3u_url(tmp_path, monkeypatch, capsys):
     # A real playlist fetch can take several seconds (confirmed live
     # against a real-world redirect chain) -- this message is what keeps

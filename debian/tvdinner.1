@@ -76,6 +76,11 @@ List channels in the playlist and exit without playing.
 XMLTV EPG URL or local file, overriding any EPG source discovered in the
 M3U playlist.
 .TP
+\fB\-\-epg\-channel\fR \fICHANNEL\fR
+With \fB\-\-epg\fR and a direct stream URL (not a playlist), the EPG channel
+id or display name the stream is showing, so it gets a guide too. Without it,
+\fB\-\-epg\fR is ignored for a direct stream, with a warning.
+.TP
 \fB\-\-tz\fR \fINAME\fR
 IANA timezone for displaying EPG times, e.g. \fIEurope/London\fR (default:
 system local timezone).

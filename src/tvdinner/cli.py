@@ -73,7 +73,7 @@ from tvdinner.hdhomerun import is_hdhomerun_url, load_hdhomerun_playlist, parse_
 from tvdinner.history import DEFAULT_HISTORY_PATH, HistoryEntry, HistoryKind, append_history_entry, load_history
 from tvdinner.localfile import guess_movie_title_year
 from tvdinner.log import DEFAULT_LOG_PATH, close_logging, configure_logging
-from tvdinner.m3u import Channel, load_playlist, looks_like_m3u_path
+from tvdinner.m3u import Channel, Playlist, load_playlist, looks_like_m3u_path
 from tvdinner.movietitle import guess_title_year, title_search_candidates
 from tvdinner.overlay import (
     DEFAULT_IMAGE_CACHE_DIR,
@@ -6184,6 +6184,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="XMLTV EPG URL or local file, overriding any EPG source discovered in the M3U playlist",
     )
     parser.add_argument(
+        "--epg-channel",
+        metavar="CHANNEL",
+        help="With --epg and a direct stream URL (not a playlist): the EPG channel id or display "
+        "name the stream is showing, e.g. 'TNT.Sports.2.HD.uk', so it gets guide data too",
+    )
+    parser.add_argument(
         "--tz",
         metavar="NAME",
         help="IANA timezone for displaying EPG times, e.g. 'Europe/London' (default: system local timezone)",
@@ -7942,6 +7948,27 @@ def _normalize_launch_url(url: str) -> str:
     return url
 
 
+def channel_for_direct_stream(url: str, epg_channel: str) -> Channel:
+    """The Channel standing in for a direct stream URL given with
+    --epg-channel. That may be either an EPG channel id or a display name,
+    so it goes in as both; tvg_name pins it so the EPG lookup is unaffected
+    by adopt_epg_channel_name later changing the name shown."""
+    return Channel(name=epg_channel, url=url, tvg_id=epg_channel, tvg_name=epg_channel)
+
+
+def adopt_epg_channel_name(channel: Channel, epg: Epg) -> bool:
+    """Show a direct stream's channel under the EPG's own display name
+    ("TNT Sports 2 HD") instead of the id given to --epg-channel. False if
+    the EPG has no such channel."""
+    resolved = epg.resolve_channel_id(channel.tvg_id, channel.tvg_name)
+    if resolved is None:
+        return False
+    epg_channel = epg.channels.get(resolved)
+    if epg_channel is not None and epg_channel.display_names:
+        channel.name = epg_channel.display_names[0]
+    return True
+
+
 def main(argv: list[str] | None = None) -> int:
     raw_argv = sys.argv[1:] if argv is None else argv
     if not raw_argv:
@@ -7987,6 +8014,8 @@ def main(argv: list[str] | None = None) -> int:
     args.url = _normalize_launch_url(args.url)
     if args.epg:
         args.epg = strip_wrapping_quotes(args.epg)
+    if args.epg_channel:
+        args.epg_channel = strip_wrapping_quotes(args.epg_channel).strip()
 
     log_path = None if args.no_log else (Path(args.log_file) if args.log_file else DEFAULT_LOG_PATH)
     configure_logging(log_path)
@@ -8003,6 +8032,7 @@ def main(argv: list[str] | None = None) -> int:
     # below, so the rest of main() sees the ordinary M3U playlist URL it
     # already knows how to handle (see tvdinner.tvtimes).
     tvtimes_feed: TvtimesFeed | None = None
+    direct_channel: Channel | None = None  # set when --epg-channel wraps a direct stream
     if is_tvtimes_url(args.url):
         feed = parse_tvtimes_url(args.url)
         if feed is None:
@@ -8457,6 +8487,31 @@ def main(argv: list[str] | None = None) -> int:
         print("Loading playlist...", file=sys.stderr)
         playlist = load_playlist(args.url)
 
+        if playlist is not None:
+            if args.epg_channel:
+                print("--epg-channel ignored: it only applies to a direct stream, not a playlist.", file=sys.stderr)
+                logger.warning("--epg-channel ignored: source is a playlist")
+        elif args.epg and args.epg_channel and tvtimes_feed is None:
+            # A direct stream, but the user has said which EPG channel it
+            # is: wrap it in a one-channel playlist so the guide and
+            # everything else keyed on a Channel works as normal.
+            direct_channel = channel_for_direct_stream(args.url, args.epg_channel)
+            playlist = Playlist(channels=[direct_channel])
+            args.channel = None  # only one to pick, and it isn't named yet
+        elif tvtimes_feed is None and (args.epg or args.epg_channel):
+            # Without both there's no way to tell which of the feed's
+            # channels this stream is -- say so rather than silently
+            # showing no guide.
+            if args.epg:
+                message = (
+                    "--epg ignored: this is a direct stream, not a channel playlist. "
+                    "Add --epg-channel with the feed's channel id or name to get a guide."
+                )
+            else:
+                message = "--epg-channel ignored: it needs --epg too."
+            print(message, file=sys.stderr)
+            logger.warning("%s", message)
+
         if playlist is None:
             # Doesn't look like an M3U playlist -- treat it as a direct stream URL.
             logger.info(
@@ -8499,12 +8554,19 @@ def main(argv: list[str] | None = None) -> int:
     # writes a cache at all).
     epg_max_age = timedelta(0) if args.refresh_epg_cache else timedelta(hours=args.epg_cache_hours)
 
+    def load_playlist_epg(*load_args, **load_kwargs) -> Epg | None:
+        epg = load_epg_for_playlist(*load_args, **load_kwargs)
+        if direct_channel is not None and epg is not None and not adopt_epg_channel_name(direct_channel, epg):
+            print(f"No channel matching --epg-channel {args.epg_channel!r} in the EPG.", file=sys.stderr)
+            logger.warning("No EPG channel matches --epg-channel %r", args.epg_channel)
+        return epg
+
     if args.list:
         # The channel list is printed once and then the process exits, so
         # there's no later moment for a background load to land -- it has
         # to be fetched synchronously here.
         print("Loading EPG data...", file=sys.stderr)
-        epg = load_epg_for_playlist(
+        epg = load_playlist_epg(
             playlist,
             override=args.epg,
             cache_dir=epg_cache_dir,
@@ -8529,7 +8591,7 @@ def main(argv: list[str] | None = None) -> int:
     # the same throttled progress text onto the player's own on-screen
     # OSD, not just the terminal.
     def epg_loader(on_message: Callable[[str], None] | None = None) -> Epg | None:
-        return load_epg_for_playlist(
+        return load_playlist_epg(
             playlist,
             override=args.epg,
             cache_dir=epg_cache_dir,

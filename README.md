@@ -466,6 +466,7 @@ app OAuth client.
 | `-c`, `--channel CHANNEL` | Channel name (or 1-based index) to play; defaults to the first channel in the playlist. |
 | `--list` | List channels in the playlist and exit without playing. |
 | `--epg URL` | XMLTV EPG URL or local file, overriding any EPG source discovered in the M3U playlist. |
+| `--epg-channel CHANNEL` | With `--epg` and a direct stream URL (e.g. a single HLS `.m3u8`, not a playlist): the EPG channel id or display name the stream is showing, e.g. `TNT.Sports.2.HD.uk`, so it gets a guide too. Without it, `--epg` is ignored for a direct stream, with a warning. |
 | `--tz NAME` | IANA timezone for displaying EPG times, e.g. `Europe/London` (default: system local timezone). |
 | `--time-shift SHIFT` | Correct EPG feed clock errors, e.g. `+1h`, `-30m`, or minutes as a plain integer. Applies to any channel without its own override in `--epg-shifts`. |
 | `--epg-shifts PATH` | JSON file mapping a channel's display name (as shown by `--list`) to a per-channel EPG time-shift override, for feeds where different channels are off by different amounts (default: `~/.config/tvdinner/epg_shifts.json` on Linux, `%APPDATA%\tvdinner\epg_shifts.json` on Windows). See below. |
