@@ -32,6 +32,12 @@ chromecast = [
 [project.scripts]
 tvdinner = "tvdinner.cli:main"
 
+# uv.lock only: Pillow 13 (security fixes) needs 3.11+, and locking 3.10 too
+# would pin the vulnerable 12.3.0 for it. tvdinner itself still supports 3.10
+# (see requires-python) -- install with pip there, as CI does.
+[tool.uv]
+environments = ["python_version >= '3.11'"]
+
 [tool.setuptools.packages.find]
 where = ["src"]
 
