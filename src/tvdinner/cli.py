@@ -4732,8 +4732,19 @@ def play_stream(
                 selected_channel_url = selected.url if selected else None
                 selected_channel_name = selected.name if selected else None
 
-                if render_and_show_guide():
-                    guide_visible = True
+                # Set before rendering, not after: a logo already cached on
+                # disk can resolve before render_and_show_guide even returns,
+                # and _on_guide_logo_resolved drops its re-render while the
+                # guide isn't visible -- which left the guide on placeholder
+                # avatars until some later keypress happened to redraw it.
+                guide_visible = True
+                opened = False
+                try:
+                    opened = render_and_show_guide()
+                finally:
+                    if not opened:
+                        guide_visible = False
+                if opened:
                     bind_guide_navigation_keys()
                     logger.info("Guide opened")
 
