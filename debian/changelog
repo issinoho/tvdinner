@@ -1,3 +1,10 @@
+tvdinner (1.47.1) UNRELEASED; urgency=medium
+
+  * Show channel logos already cached on disk as soon as the guide opens,
+    instead of leaving placeholders until the next keypress.
+
+ -- Iain Smith <iain@issinoho.com>  Sat, 28 Nov 2026 22:44:55 +0000
+
 tvdinner (1.47.0) UNRELEASED; urgency=medium
 
   * Add --epg-channel, naming the EPG channel a direct stream URL is

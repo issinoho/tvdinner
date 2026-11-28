@@ -2,6 +2,10 @@
 
 All notable changes to tvdinner are documented in this file.
 
+## 1.47.1 - Sat, 28 Nov 2026
+
+- **Channel logos appear as soon as the guide opens.** If a channel's logo had been downloaded before, the guide could open showing its initials instead and stay that way until you pressed a key. A logo loaded from disk could be ready before the guide counted as open, so the redraw that would have shown it was skipped.
+
 ## 1.47.0 - Sat, 28 Nov 2026
 
 - **Single streams can have a guide.** A link straight to one live stream doesn't say which channel it is, so `--epg` was silently ignored for it. The new `--epg-channel` option names the channel, by its id or display name in the EPG feed (for example `--epg-channel TNT.Sports.2.HD.uk`), and the guide then works as it does for a playlist. Without `--epg-channel`, tvdinner still plays the stream but now warns that `--epg` was ignored.

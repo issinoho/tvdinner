@@ -1,5 +1,5 @@
 Name:           tvdinner
-Version:        1.47.0
+Version:        1.47.1
 Release:        1%{?dist}
 Summary:        IPTV player with M3U/XMLTV EPG integration
 
@@ -95,6 +95,10 @@ desktop-file-validate %{buildroot}%{_datadir}/applications/%{name}.desktop
 %license LICENSE
 
 %changelog
+* Sat Nov 28 2026 Iain Smith <iain@issinoho.com> - 1.47.1-1
+- Show channel logos already cached on disk as soon as the guide opens,
+  instead of leaving placeholders until the next keypress.
+
 * Sat Nov 28 2026 Iain Smith <iain@issinoho.com> - 1.47.0-1
 - Add --epg-channel, naming the EPG channel a direct stream URL is
   showing so it gets a programme guide.
