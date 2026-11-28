@@ -1,3 +1,11 @@
+tvdinner (1.47.0) UNRELEASED; urgency=medium
+
+  * Add --epg-channel, naming the EPG channel a direct stream URL is
+    showing so it gets a programme guide.
+  * Warn when --epg is ignored for a direct stream.
+
+ -- Iain Smith <iain@issinoho.com>  Sat, 28 Nov 2026 22:12:54 +0000
+
 tvdinner (1.46.7) UNRELEASED; urgency=medium
 
   * Show channels with no EPG data in a filtered or favourites-only guide

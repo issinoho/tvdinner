@@ -1,5 +1,5 @@
 Name:           tvdinner
-Version:        1.46.7
+Version:        1.47.0
 Release:        1%{?dist}
 Summary:        IPTV player with M3U/XMLTV EPG integration
 
@@ -95,6 +95,11 @@ desktop-file-validate %{buildroot}%{_datadir}/applications/%{name}.desktop
 %license LICENSE
 
 %changelog
+* Sat Nov 28 2026 Iain Smith <iain@issinoho.com> - 1.47.0-1
+- Add --epg-channel, naming the EPG channel a direct stream URL is
+  showing so it gets a programme guide.
+- Warn when --epg is ignored for a direct stream.
+
 * Sat Nov 21 2026 Iain Smith <iain@issinoho.com> - 1.46.7-1
 - Show channels with no EPG data in a filtered or favourites-only guide
   instead of silently hiding them.

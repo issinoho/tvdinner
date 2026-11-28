@@ -2,6 +2,10 @@
 
 All notable changes to tvdinner are documented in this file.
 
+## 1.47.0 - Sat, 28 Nov 2026
+
+- **Single streams can have a guide.** A link straight to one live stream doesn't say which channel it is, so `--epg` was silently ignored for it. The new `--epg-channel` option names the channel, by its id or display name in the EPG feed (for example `--epg-channel TNT.Sports.2.HD.uk`), and the guide then works as it does for a playlist. Without `--epg-channel`, tvdinner still plays the stream but now warns that `--epg` was ignored.
+
 ## 1.46.7 - Sat, 21 Nov 2026
 
 - **A guide filter finds channels with no programme data.** The guide only lists channels that have a schedule, so a filter could match a channel and still hide it: searching for `blue` showed *Blue Bloods* but not *Blue TV*, a channel with no guide data. Once you narrow the guide yourself, with a filter or favourites only, it now shows every match, with an empty timeline where there's no schedule. The unfiltered guide still hides channels without data.
