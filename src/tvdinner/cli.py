@@ -1913,8 +1913,16 @@ def play_stream(
         entries.reverse()  # load_history returns oldest first; most recent first here
         history_browser_list = entries
         history_browser_selected_index = 0
-        if render_and_show_history():
-            history_browser_visible = True
+        # Set before rendering, not after -- already-cached artwork can
+        # resolve before the render returns (see toggle_guide).
+        history_browser_visible = True
+        opened = False
+        try:
+            opened = render_and_show_history()
+        finally:
+            if not opened:
+                history_browser_visible = False
+        if opened:
             player.on_key_press("UP", lambda: move_history_selection(-1))
             player.on_key_press("DOWN", lambda: move_history_selection(1))
             player.on_key_press("PGUP", lambda: move_history_selection(-_HISTORY_MAX_ROWS))
@@ -4539,8 +4547,16 @@ def play_stream(
                     return
                 if not series_nav_stack:
                     series_nav_stack.append(_SeriesNavFrame(breadcrumb="TV Series", nodes=list(series_root_nodes)))
-                if render_and_show_series():
-                    series_visible = True
+                # Set before rendering, not after -- already-cached artwork can
+                # resolve before the render returns (see toggle_guide).
+                series_visible = True
+                opened = False
+                try:
+                    opened = render_and_show_series()
+                finally:
+                    if not opened:
+                        series_visible = False
+                if opened:
                     player.on_key_press("UP", lambda: move_series_selection(-1))
                     player.on_key_press("DOWN", lambda: move_series_selection(1))
                     player.on_key_press("PGUP", lambda: move_series_selection(-_SERIES_MAX_ROWS))
@@ -5795,8 +5811,16 @@ def play_stream(
                 nonlocal plex_visible
                 if not plex_nav_stack:
                     plex_nav_stack.append(_PlexNavFrame(breadcrumb="Plex Libraries", nodes=list(plex_root_nodes or [])))
-                if render_and_show_plex():
-                    plex_visible = True
+                # Set before rendering, not after -- already-cached artwork can
+                # resolve before the render returns (see toggle_guide).
+                plex_visible = True
+                opened = False
+                try:
+                    opened = render_and_show_plex()
+                finally:
+                    if not opened:
+                        plex_visible = False
+                if opened:
                     player.on_key_press("UP", plex_move_up)
                     player.on_key_press("DOWN", plex_move_down)
                     player.on_key_press("PGUP", plex_move_page_up)
