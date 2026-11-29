@@ -2,6 +2,10 @@
 
 All notable changes to tvdinner are documented in this file.
 
+## 1.47.2 - Sun, 29 Nov 2026
+
+- **Artwork appears as soon as the history, series and Plex browsers open.** These had the same fault that 1.47.1 fixed in the guide: artwork that loaded quickly, such as a poster already downloaded, could be ready before the browser counted as open, leaving a placeholder until you pressed a key.
+
 ## 1.47.1 - Sat, 28 Nov 2026
 
 - **Channel logos appear as soon as the guide opens.** If a channel's logo had been downloaded before, the guide could open showing its initials instead and stay that way until you pressed a key. A logo loaded from disk could be ready before the guide counted as open, so the redraw that would have shown it was skipped.
