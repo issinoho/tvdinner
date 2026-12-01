@@ -7,6 +7,7 @@ instead of letting it open its own top-level window as it does today.
 
 from __future__ import annotations
 
+import ctypes
 import logging
 import os
 import sys
@@ -32,7 +33,6 @@ else:
     DEFAULT_RECORDINGS_DIR = Path.home() / "Videos" / "tvdinner"
 
 if sys.platform == "win32":
-    import ctypes
     from ctypes import wintypes
 
     # mpv's win32 video-output backend always registers its window under
@@ -1033,8 +1033,12 @@ class Player:
 
     def show_overlay(self, image: Image.Image, x: int = 0, y: int = 0, overlay_id: int = 0) -> None:
         """Composite an RGBA image onto the video output at (x, y). Calling
-        again with the same overlay_id replaces it; mpv copies the pixel
-        data synchronously, so the temp file is removed immediately after.
+        again with the same overlay_id replaces it.
+
+        The pixels are handed over by memory address (overlay-add's `&`
+        form), which mpv copies synchronously. This used to go through a
+        temp file, so a full /tmp -- or one over its per-user tmpfs quota
+        -- crashed the whole app just for opening a browser.
 
         Deliberately calls the raw `overlay-add` command with every
         numeric argument stringified, rather than python-mpv's own
@@ -1055,15 +1059,12 @@ class Player:
         exposed the bug."""
         data = _to_premultiplied_bgra(image)
         width, height = image.size
-        fd, path = tempfile.mkstemp(suffix=".bgra")
-        try:
-            with os.fdopen(fd, "wb") as handle:
-                handle.write(data)
-            self._mpv.command(
-                "overlay-add", str(overlay_id), str(x), str(y), path, "0", "bgra", str(width), str(height), str(width * 4)
-            )
-        finally:
-            os.unlink(path)
+        # `data` stays referenced until command() returns, and mpv has copied
+        # it by then, so the address can't dangle.
+        address = ctypes.cast(ctypes.c_char_p(data), ctypes.c_void_p).value
+        self._mpv.command(
+            "overlay-add", str(overlay_id), str(x), str(y), f"&{address}", "0", "bgra", str(width), str(height), str(width * 4)
+        )
 
     def clear_overlay(self, overlay_id: int = 0) -> None:
         self._mpv.command("overlay-remove", str(overlay_id))
