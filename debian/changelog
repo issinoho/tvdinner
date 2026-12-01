@@ -1,3 +1,10 @@
+tvdinner (1.47.3) UNRELEASED; urgency=medium
+
+  * Fix a crash when a browser or other on-screen view opened while /tmp was
+    full or over quota. Overlays no longer go through a temporary file.
+
+ -- Iain Smith <iain@issinoho.com>  Tue, 01 Dec 2026 10:18:59 +0000
+
 tvdinner (1.47.2) UNRELEASED; urgency=medium
 
   * Show artwork already cached as soon as the history, series and Plex

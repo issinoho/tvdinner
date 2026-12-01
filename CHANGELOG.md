@@ -2,6 +2,10 @@
 
 All notable changes to tvdinner are documented in this file.
 
+## 1.47.3 - Tue, 01 Dec 2026
+
+- **No more crash when `/tmp` is full.** Every on-screen view was handed to mpv through a temporary file, so opening one while `/tmp` was full, or over its per-user quota, crashed tvdinner with `Disk quota exceeded`. Overlays are now passed directly in memory.
+
 ## 1.47.2 - Sun, 29 Nov 2026
 
 - **Artwork appears as soon as the history, series and Plex browsers open.** These had the same fault that 1.47.1 fixed in the guide: artwork that loaded quickly, such as a poster already downloaded, could be ready before the browser counted as open, leaving a placeholder until you pressed a key.

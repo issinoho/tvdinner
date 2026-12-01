@@ -1,5 +1,5 @@
 Name:           tvdinner
-Version:        1.47.2
+Version:        1.47.3
 Release:        1%{?dist}
 Summary:        IPTV player with M3U/XMLTV EPG integration
 
@@ -95,6 +95,10 @@ desktop-file-validate %{buildroot}%{_datadir}/applications/%{name}.desktop
 %license LICENSE
 
 %changelog
+* Tue Dec 01 2026 Iain Smith <iain@issinoho.com> - 1.47.3-1
+- Fix a crash when a browser or other on-screen view opened while /tmp was
+  full or over quota. Overlays no longer go through a temporary file.
+
 * Sun Nov 29 2026 Iain Smith <iain@issinoho.com> - 1.47.2-1
 - Show artwork already cached as soon as the history, series and Plex
   browsers open, instead of leaving placeholders until the next keypress.
