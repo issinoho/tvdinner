@@ -74,6 +74,7 @@ from tvdinner.history import DEFAULT_HISTORY_PATH, HistoryEntry, HistoryKind, ap
 from tvdinner.localfile import guess_movie_title_year
 from tvdinner.log import DEFAULT_LOG_PATH, close_logging, configure_logging
 from tvdinner.m3u import Channel, Playlist, load_playlist, looks_like_m3u_path
+from tvdinner.memstats import format_memory_line, heap_stats, process_stats
 from tvdinner.movietitle import guess_title_year, title_search_candidates
 from tvdinner.overlay import (
     DEFAULT_IMAGE_CACHE_DIR,
@@ -315,6 +316,10 @@ _RECONNECT_STABLE_SECONDS = 30.0  # uninterrupted playback this long after a rec
 # breaks: the ad arrives as new tracks mpv doesn't switch to), so waiting
 # longer only lengthens the frozen picture before the reconnect.
 _STALL_CHECK_SECONDS = 2.0
+
+# How often a "Memory:" line goes in the log (see memstats.py). At about
+# 250 bytes a line, a full day adds well under 0.5MB to the 5MB log.
+_MEMORY_LOG_SECONDS = 60.0
 _STALL_RECONNECT_SECONDS = 8.0
 _PLEX_OVERLAY_ID = 9
 _PLEX_SEARCH_OVERLAY_ID = 10
@@ -871,6 +876,7 @@ def play_stream(
     playback_positions_path = playback_positions_path or DEFAULT_PLAYBACK_POSITIONS_PATH
     playback_autosave_stop_event = threading.Event()
     stall_watchdog_stop_event = threading.Event()
+    memory_log_stop_event = threading.Event()
     skip_marker_stop_event = threading.Event()
     schedule_browser_visible = False
     schedule_browser_selected_id: str | None = None
@@ -2711,6 +2717,13 @@ def play_stream(
             if playback_autosave_stop_event.wait(_PLAYBACK_POSITION_AUTOSAVE_SECONDS):
                 return
 
+    def _memory_log_loop() -> None:
+        while not memory_log_stop_event.wait(_MEMORY_LOG_SECONDS):
+            try:
+                logger.info("Memory: %s", format_memory_line(process_stats(), heap_stats(), player.cache_stats()))
+            except Exception:
+                logger.exception("Error while logging memory use")
+
     def _stall_watchdog_loop() -> None:
         # Live channels only: a VOD item or recording standing still is
         # far more likely a real end/pause than a broken stream, and has
@@ -2930,6 +2943,7 @@ def play_stream(
         playback_autosave_thread.start()
         stall_watchdog_thread = threading.Thread(target=_stall_watchdog_loop, daemon=True)
         stall_watchdog_thread.start()
+        threading.Thread(target=_memory_log_loop, daemon=True).start()
         # Started unconditionally (like the autosave thread above) rather
         # than only while a markered item is playing -- _skip_marker_window
         # already no-ops cheaply whenever skip_markers is off or the
@@ -6115,6 +6129,7 @@ def play_stream(
                 logger.exception("Could not save playback position on shutdown")
             playback_autosave_stop_event.set()
             stall_watchdog_stop_event.set()
+            memory_log_stop_event.set()
             skip_marker_stop_event.set()
             schedule_stop_event.set()
             watchlist_stop_event.set()
@@ -6310,7 +6325,8 @@ def build_parser() -> argparse.ArgumentParser:
         help="How long the 'p' keybinding can pause a live channel before it resumes "
         f"automatically (default: {DEFAULT_LIVE_BUFFER_MINUTES:.0f}); resuming (manually or "
         "automatically) continues from the paused position, not the live edge, so you can "
-        "rewind/fast-forward within that window like a DVR",
+        "rewind/fast-forward within that window like a DVR. The buffer is capped at 1/8 of "
+        "system RAM, so a high-bitrate stream may hold less than this",
     )
     parser.add_argument(
         "--disable-full-screen",

@@ -23,6 +23,7 @@ from typing import Callable
 import mpv
 from PIL import Image, ImageChops
 
+from tvdinner.memstats import total_ram_bytes
 from tvdinner.redact import redact_resource_url
 
 logger = logging.getLogger(__name__)
@@ -144,7 +145,7 @@ _MPV_LOG_LEVEL_TO_PYTHON = {
 # for a human.
 _DOLBY_VISION_RPU_WARNING = "Multiple Dolby Vision RPUs found in one AU. Skipping previous."
 
-# mpv has no direct time-based back-buffer option -- these are byte sizes,
+# mpv has no direct time-based buffer option -- these are byte sizes,
 # generously assuming up to ~13 Mbps so `minutes` of real IPTV playback
 # (almost always lower bitrate) comfortably fits. Confirmed empirically
 # (not just from the docs) that pausing keeps mpv's demuxer cache filling
@@ -155,6 +156,11 @@ _DOLBY_VISION_RPU_WARNING = "Multiple Dolby Vision RPUs found in one AU. Skippin
 # how accurate this byte estimate turns out to be for a given stream.
 _LIVE_BUFFER_BYTES_PER_MINUTE = 100 * 1024 * 1024
 _LIVE_BUFFER_FORWARD_HEADROOM_BYTES = 200 * 1024 * 1024
+_LIVE_BUFFER_BACK_RESERVE_BYTES = 100 * 1024 * 1024
+# The whole cache may use at most 1/8 of physical RAM, but a cap below
+# 256MB would leave too little to be worth having.
+_LIVE_BUFFER_RAM_DIVISOR = 8
+_LIVE_BUFFER_MIN_CAP_BYTES = 256 * 1024 * 1024
 
 # How long to keep the real stderr fd redirected *after* each file-loaded
 # event (see _suppress_hwdec_probe_stderr) -- the dlopen probing itself is
@@ -174,13 +180,31 @@ _HWDEC_PROBE_STDERR_POST_LOAD_SECONDS = 2.0
 _HWDEC_PROBE_STDERR_MAX_SUPPRESS_SECONDS = 20.0
 
 
-def live_buffer_mpv_options(minutes: float) -> dict:
-    """mpv options sizing the demuxer cache to comfortably hold `minutes`
-    of buffered live playback, for Player(**live_buffer_mpv_options(...))."""
-    back_bytes = round(minutes * _LIVE_BUFFER_BYTES_PER_MINUTE)
+def live_buffer_mpv_options(minutes: float, total_ram: int | None = None) -> dict:
+    """mpv options sizing the demuxer cache to hold `minutes` of buffered
+    live playback, for Player(**live_buffer_mpv_options(...)).
+
+    mpv's two limits add up: the cache can reach max_bytes +
+    max_back_bytes. Giving each the whole budget let the default reach
+    2.2GB, so one budget is split between them instead. Most goes to the
+    forward side, which is what fills while paused; mpv lends whatever the
+    forward side isn't using to the back side (demuxer-donate-buffer, on
+    by default), so watching live still gets nearly all of it for rewind.
+    The back side must stay non-zero or mpv won't lend it anything.
+
+    The budget is also capped to a share of physical RAM (`total_ram`,
+    detected when not given), so on a small machine a high-bitrate stream
+    holds fewer than `minutes`."""
+    if total_ram is None:
+        total_ram = total_ram_bytes()
+    budget = round(minutes * _LIVE_BUFFER_BYTES_PER_MINUTE) + _LIVE_BUFFER_FORWARD_HEADROOM_BYTES
+    if total_ram:
+        budget = min(budget, max(total_ram // _LIVE_BUFFER_RAM_DIVISOR, _LIVE_BUFFER_MIN_CAP_BYTES))
+    back_bytes = min(_LIVE_BUFFER_BACK_RESERVE_BYTES, budget // 4)
     return {
         "demuxer_max_back_bytes": back_bytes,
-        "demuxer_max_bytes": back_bytes + _LIVE_BUFFER_FORWARD_HEADROOM_BYTES,
+        "demuxer_max_bytes": budget - back_bytes,
+        "demuxer_donate_buffer": "yes",
         "demuxer_seekable_cache": "yes",
     }
 
@@ -826,6 +850,22 @@ class Player:
             self._mpv.loadfile(url, start=str(start))
         else:
             self._mpv.play(url)
+
+    def cache_stats(self) -> dict[str, int]:
+        """mpv's demuxer cache right now, for the periodic memory log line:
+        total and forward bytes, and the number of cached ranges. Empty
+        when nothing is open or mpv is shutting down."""
+        try:
+            state = self._mpv.demuxer_cache_state
+        except Exception:
+            return {}
+        if not isinstance(state, dict):
+            return {}
+        return {
+            "total": int(state.get("total-bytes") or 0),
+            "forward": int(state.get("fw-bytes") or 0),
+            "ranges": len(state.get("seekable-ranges") or ()),
+        }
 
     def set_video_aspect(self, ratio: str | None) -> None:
         """Override the video's display aspect ratio (e.g. '4:3', '16:9',

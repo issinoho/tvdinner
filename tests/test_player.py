@@ -164,9 +164,8 @@ def test_list_recordings_sorts_newest_first(tmp_path):
 
 
 def test_live_buffer_mpv_options_scales_with_minutes():
-    small = live_buffer_mpv_options(5)
-    large = live_buffer_mpv_options(10)
-    assert large["demuxer_max_back_bytes"] > small["demuxer_max_back_bytes"]
+    small = live_buffer_mpv_options(5, total_ram=64 * 1024**3)
+    large = live_buffer_mpv_options(10, total_ram=64 * 1024**3)
     assert large["demuxer_max_bytes"] > small["demuxer_max_bytes"]
 
 
@@ -284,6 +283,28 @@ def test_capture_video_thumbnail_returns_none_and_terminates_on_timeout(tmp_path
 
     assert capture_video_thumbnail(tmp_path / "recording.ts") is None
     assert instances[0].terminated is True
+
+
+@pytest.mark.parametrize("minutes", [0, 0.5, 3, 10, 60])
+@pytest.mark.parametrize("ram_gb", [1, 7, 64])
+def test_live_buffer_mpv_options_both_limits_share_one_budget(minutes, ram_gb):
+    ram = ram_gb * 1024**3
+    options = live_buffer_mpv_options(minutes, total_ram=ram)
+    total = options["demuxer_max_back_bytes"] + options["demuxer_max_bytes"]
+    assert total <= max(ram // 8, 256 * 1024**2)
+    assert total <= (minutes * 100 + 200) * 1024**2
+    # Zero would stop mpv lending the back side unused forward space.
+    assert options["demuxer_max_back_bytes"] > 0
+
+
+def test_live_buffer_mpv_options_default_still_holds_the_full_pause_window_given_enough_ram():
+    assert live_buffer_mpv_options(10, total_ram=64 * 1024**3)["demuxer_max_bytes"] >= 1000 * 1024**2
+
+
+def test_live_buffer_mpv_options_without_a_known_ram_size(monkeypatch):
+    monkeypatch.setattr("tvdinner.player.total_ram_bytes", lambda: None)
+    options = live_buffer_mpv_options(10)
+    assert options["demuxer_max_back_bytes"] + options["demuxer_max_bytes"] == 1200 * 1024**2
 
 
 def test_live_buffer_mpv_options_enables_seekable_cache():
