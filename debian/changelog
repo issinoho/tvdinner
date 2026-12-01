@@ -1,3 +1,12 @@
+tvdinner (1.47.4) UNRELEASED; urgency=medium
+
+  * Cut the live buffer's memory use. Its rewind and forward limits added up
+    to about 2.2 GB by default; they now share one budget, capped at 1/8 of
+    system RAM, so a high-bitrate channel may hold a shorter pause.
+  * Log process, heap and stream-cache memory use once a minute.
+
+ -- Iain Smith <iain@issinoho.com>  Tue, 01 Dec 2026 22:58:09 +0000
+
 tvdinner (1.47.3) UNRELEASED; urgency=medium
 
   * Fix a crash when a browser or other on-screen view opened while /tmp was

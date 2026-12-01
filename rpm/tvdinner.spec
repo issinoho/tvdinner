@@ -1,5 +1,5 @@
 Name:           tvdinner
-Version:        1.47.3
+Version:        1.47.4
 Release:        1%{?dist}
 Summary:        IPTV player with M3U/XMLTV EPG integration
 
@@ -95,6 +95,12 @@ desktop-file-validate %{buildroot}%{_datadir}/applications/%{name}.desktop
 %license LICENSE
 
 %changelog
+* Tue Dec 01 2026 Iain Smith <iain@issinoho.com> - 1.47.4-1
+- Cut the live buffer's memory use. Its rewind and forward limits added up
+  to about 2.2 GB by default; they now share one budget, capped at 1/8 of
+  system RAM, so a high-bitrate channel may hold a shorter pause.
+- Log process, heap and stream-cache memory use once a minute.
+
 * Tue Dec 01 2026 Iain Smith <iain@issinoho.com> - 1.47.3-1
 - Fix a crash when a browser or other on-screen view opened while /tmp was
   full or over quota. Overlays no longer go through a temporary file.

@@ -2,6 +2,11 @@
 
 All notable changes to tvdinner are documented in this file.
 
+## 1.47.4 - Tue, 01 Dec 2026
+
+- **The live buffer uses far less memory.** Its rewind and forward limits added up to about 2.2 GB at the default `--live-buffer-minutes`. They now share one budget, capped at 1/8 of system RAM, so on a machine with little RAM a high-bitrate channel may hold a shorter pause.
+- **Memory use is recorded in the log.** A `Memory:` line once a minute shows process, heap and stream-cache sizes, to help trace memory growth in long sessions.
+
 ## 1.47.3 - Tue, 01 Dec 2026
 
 - **No more crash when `/tmp` is full.** Every on-screen view was handed to mpv through a temporary file, so opening one while `/tmp` was full, or over its per-user quota, crashed tvdinner with `Disk quota exceeded`. Overlays are now passed directly in memory.
