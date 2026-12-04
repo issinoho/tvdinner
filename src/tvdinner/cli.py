@@ -74,7 +74,7 @@ from tvdinner.history import DEFAULT_HISTORY_PATH, HistoryEntry, HistoryKind, ap
 from tvdinner.localfile import guess_movie_title_year
 from tvdinner.log import DEFAULT_LOG_PATH, close_logging, configure_logging
 from tvdinner.m3u import Channel, Playlist, load_playlist, looks_like_m3u_path
-from tvdinner.memstats import format_memory_line, heap_stats, process_stats
+from tvdinner.memstats import format_memory_line, heap_stats, limit_malloc_arenas, process_stats, release_free_heap
 from tvdinner.movietitle import guess_title_year, title_search_candidates
 from tvdinner.overlay import (
     DEFAULT_IMAGE_CACHE_DIR,
@@ -2720,6 +2720,9 @@ def play_stream(
     def _memory_log_loop() -> None:
         while not memory_log_stop_event.wait(_MEMORY_LOG_SECONDS):
             try:
+                # Before the figures, so rss shows what is really held.
+                # heap free still counts the pages handed back.
+                release_free_heap()
                 logger.info("Memory: %s", format_memory_line(process_stats(), heap_stats(), player.cache_stats()))
             except Exception:
                 logger.exception("Error while logging memory use")
@@ -8021,6 +8024,8 @@ def adopt_epg_channel_name(channel: Channel, epg: Epg) -> bool:
 
 
 def main(argv: list[str] | None = None) -> int:
+    # First, before mpv or anything else starts threads (see memstats.py).
+    limit_malloc_arenas()
     raw_argv = sys.argv[1:] if argv is None else argv
     if not raw_argv:
         # No subcommand and no `url` positional at all -- rather than

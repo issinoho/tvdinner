@@ -9,7 +9,15 @@ live session grew to 2.9GB and was OOM-killed with nothing in the log to
 say which it was.
 
 Everything here is best-effort: a figure the platform can't supply is left
-out rather than raising."""
+out rather than raising.
+
+The log answered that question: heap free, not a leak. Each demuxer mpv
+starts (every channel switch, reconnect and HLS segment run) allocates on
+its own thread, glibc gives busy threads their own arenas (up to 8 per
+core), and memory freed into one arena is neither reused by the others nor
+handed back to the OS. A day of live TV with reconnects pushed heap free
+past 1.3GB and the process to 2.8GB. limit_malloc_arenas and
+release_free_heap are the fix."""
 
 from __future__ import annotations
 
@@ -88,6 +96,43 @@ def heap_stats() -> dict[str, int]:
     mallinfo2.restype = _Mallinfo2
     info = mallinfo2()
     return {"used": info.uordblks + info.hblkhd, "free": info.fordblks}
+
+
+# mallopt's parameter number for the arena limit (glibc malloc.h).
+_M_ARENA_MAX = -8
+# Two arenas, not one: the main thread keeps its own, so the UI never waits
+# on a lock held by mpv's demuxer threads, which share the other.
+_MALLOC_ARENAS = 2
+
+
+def _glibc():
+    if not sys.platform.startswith("linux"):
+        return None
+    try:
+        libc = ctypes.CDLL(None)
+        libc.mallopt, libc.malloc_trim  # noqa: B018 -- probe for glibc
+    except (AttributeError, OSError):
+        return None
+    return libc
+
+
+def limit_malloc_arenas(count: int = _MALLOC_ARENAS) -> bool:
+    """Cap glibc's malloc arenas so memory one thread frees is reused by
+    the next instead of stranded (see the module docstring). Call before
+    mpv starts its threads: arenas that already exist are kept. False
+    where there is no glibc or it refused."""
+    libc = _glibc()
+    return bool(libc and libc.mallopt(_M_ARENA_MAX, count) == 1)
+
+
+def release_free_heap() -> bool:
+    """Hand freed heap pages in every arena back to the OS (malloc_trim).
+    Cheap enough to run once a minute. False without glibc."""
+    libc = _glibc()
+    if libc is None:
+        return False
+    libc.malloc_trim(0)
+    return True
 
 
 def format_memory_line(process: dict[str, int], heap: dict[str, int], cache: dict[str, int]) -> str:

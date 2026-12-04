@@ -2,7 +2,16 @@ import sys
 
 import pytest
 
-from tvdinner.memstats import format_memory_line, heap_stats, parse_proc_status, process_stats, total_ram_bytes
+from tvdinner import memstats
+from tvdinner.memstats import (
+    format_memory_line,
+    heap_stats,
+    limit_malloc_arenas,
+    parse_proc_status,
+    process_stats,
+    release_free_heap,
+    total_ram_bytes,
+)
 
 MB = 1024 * 1024
 
@@ -35,3 +44,17 @@ def test_live_figures_on_linux():
     assert process_stats()["rss"] > 0
     heap = heap_stats()  # empty on a non-glibc libc
     assert not heap or heap["used"] > 0
+
+
+def test_malloc_tuning_is_a_no_op_off_linux(monkeypatch):
+    monkeypatch.setattr(memstats.sys, "platform", "win32")
+    assert limit_malloc_arenas() is False
+    assert release_free_heap() is False
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="glibc only")
+def test_malloc_tuning_works_on_glibc():
+    if memstats._glibc() is None:
+        pytest.skip("not glibc")
+    assert limit_malloc_arenas() is True
+    assert release_free_heap() is True
