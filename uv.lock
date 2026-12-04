@@ -416,7 +416,7 @@ wheels = [
 
 [[package]]
 name = "tvdinner"
-version = "1.47.4"
+version = "1.47.5"
 source = { editable = "." }
 dependencies = [
     { name = "pillow", marker = "python_full_version >= '3.11'" },

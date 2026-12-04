@@ -1,3 +1,11 @@
+tvdinner (1.47.5) UNRELEASED; urgency=medium
+
+  * Fix memory growth in long live sessions. Memory freed by each channel
+    switch or reconnect was kept rather than reused or returned to the
+    system, until the system ran out of memory.
+
+ -- Iain Smith <iain@issinoho.com>  Fri, 04 Dec 2026 12:40:00 +0000
+
 tvdinner (1.47.4) UNRELEASED; urgency=medium
 
   * Cut the live buffer's memory use. Its rewind and forward limits added up
