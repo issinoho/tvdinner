@@ -7,6 +7,7 @@ from tvdinner.memstats import (
     format_memory_line,
     heap_stats,
     limit_malloc_arenas,
+    parse_mem_available,
     parse_proc_status,
     process_stats,
     release_free_heap,
@@ -32,6 +33,11 @@ def test_format_memory_line_labels_each_source_and_leaves_counts_bare():
 
 def test_format_memory_line_with_nothing_available():
     assert format_memory_line({}, {}, {}).startswith("py blocks=")
+
+
+def test_parse_mem_available():
+    assert parse_mem_available("MemTotal: 9 kB\nMemAvailable:    2048 kB\n") == 2 * MB
+    assert parse_mem_available("MemTotal: 9 kB\nMemAvailable:\n") is None
 
 
 def test_total_ram_is_plausible():

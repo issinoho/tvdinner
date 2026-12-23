@@ -1,6 +1,7 @@
 import threading
 from datetime import datetime
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -164,8 +165,8 @@ def test_list_recordings_sorts_newest_first(tmp_path):
 
 
 def test_live_buffer_mpv_options_scales_with_minutes():
-    small = live_buffer_mpv_options(5, total_ram=64 * 1024**3)
-    large = live_buffer_mpv_options(10, total_ram=64 * 1024**3)
+    small = live_buffer_mpv_options(5, total_ram=64 * 1024**3, available_ram=64 * 1024**3)
+    large = live_buffer_mpv_options(10, total_ram=64 * 1024**3, available_ram=64 * 1024**3)
     assert large["demuxer_max_bytes"] > small["demuxer_max_bytes"]
 
 
@@ -289,22 +290,60 @@ def test_capture_video_thumbnail_returns_none_and_terminates_on_timeout(tmp_path
 @pytest.mark.parametrize("ram_gb", [1, 7, 64])
 def test_live_buffer_mpv_options_both_limits_share_one_budget(minutes, ram_gb):
     ram = ram_gb * 1024**3
-    options = live_buffer_mpv_options(minutes, total_ram=ram)
+    options = live_buffer_mpv_options(minutes, total_ram=ram, available_ram=ram)
     total = options["demuxer_max_back_bytes"] + options["demuxer_max_bytes"]
-    assert total <= max(ram // 8, 256 * 1024**2)
+    assert total <= max(ram // 12, 256 * 1024**2)
     assert total <= (minutes * 100 + 200) * 1024**2
     # Zero would stop mpv lending the back side unused forward space.
     assert options["demuxer_max_back_bytes"] > 0
 
 
 def test_live_buffer_mpv_options_default_still_holds_the_full_pause_window_given_enough_ram():
-    assert live_buffer_mpv_options(10, total_ram=64 * 1024**3)["demuxer_max_bytes"] >= 1000 * 1024**2
+    assert live_buffer_mpv_options(10, total_ram=64 * 1024**3, available_ram=64 * 1024**3)["demuxer_max_bytes"] >= 1000 * 1024**2
 
 
 def test_live_buffer_mpv_options_without_a_known_ram_size(monkeypatch):
     monkeypatch.setattr("tvdinner.player.total_ram_bytes", lambda: None)
+    monkeypatch.setattr("tvdinner.player.available_ram_bytes", lambda: None)
     options = live_buffer_mpv_options(10)
     assert options["demuxer_max_back_bytes"] + options["demuxer_max_bytes"] == 1200 * 1024**2
+
+
+@pytest.mark.parametrize("available_mb, expected_mb", [(0, 128), (100, 128), (1200, 300), (6000, 7 * 1024 // 12)])
+def test_live_buffer_mpv_options_shrinks_when_little_ram_is_available(available_mb, expected_mb):
+    options = live_buffer_mpv_options(10, total_ram=7 * 1024**3, available_ram=available_mb * 1024**2)
+    total = options["demuxer_max_back_bytes"] + options["demuxer_max_bytes"]
+    assert total // 1024**2 == expected_mb
+
+
+def _resizable_player(cached_mb, limit_mb):
+    player = Player.__new__(Player)
+    player._mpv = SimpleNamespace(
+        demuxer_cache_state={"total-bytes": cached_mb * 1024**2},
+        demuxer_max_bytes=limit_mb * 1024**2,
+        demuxer_max_back_bytes=0,
+    )
+    return player
+
+
+def test_resize_live_buffer_shrinks_then_settles(monkeypatch):
+    monkeypatch.setattr("tvdinner.player.total_ram_bytes", lambda: 7 * 1024**3)
+    monkeypatch.setattr("tvdinner.player.available_ram_bytes", lambda: 200 * 1024**2)
+    player = _resizable_player(cached_mb=600, limit_mb=600)
+    assert player.resize_live_buffer(10) == 200 * 1024**2
+    assert player._mpv.demuxer_max_bytes + player._mpv.demuxer_max_back_bytes == 200 * 1024**2
+    assert player.resize_live_buffer(10) is None
+
+
+def test_resize_live_buffer_counts_its_own_cache_as_available(monkeypatch):
+    monkeypatch.setattr("tvdinner.player.total_ram_bytes", lambda: 7 * 1024**3)
+    monkeypatch.setattr("tvdinner.player.available_ram_bytes", lambda: 1900 * 1024**2)
+    assert _resizable_player(cached_mb=590, limit_mb=597).resize_live_buffer(10) is None
+
+
+def test_resize_live_buffer_leaves_it_alone_when_ram_is_unknown(monkeypatch):
+    monkeypatch.setattr("tvdinner.player.available_ram_bytes", lambda: None)
+    assert _resizable_player(cached_mb=590, limit_mb=900).resize_live_buffer(10) is None
 
 
 def test_live_buffer_mpv_options_enables_seekable_cache():

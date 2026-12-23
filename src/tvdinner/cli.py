@@ -2720,6 +2720,9 @@ def play_stream(
     def _memory_log_loop() -> None:
         while not memory_log_stop_event.wait(_MEMORY_LOG_SECONDS):
             try:
+                resized = player.resize_live_buffer(live_buffer_minutes)
+                if resized is not None:
+                    logger.info("Live buffer limit now %.0fMB, to fit available memory", resized / 1024**2)
                 # Before the figures, so rss shows what is really held.
                 # heap free still counts the pages handed back.
                 release_free_heap()
@@ -6328,8 +6331,9 @@ def build_parser() -> argparse.ArgumentParser:
         help="How long the 'p' keybinding can pause a live channel before it resumes "
         f"automatically (default: {DEFAULT_LIVE_BUFFER_MINUTES:.0f}); resuming (manually or "
         "automatically) continues from the paused position, not the live edge, so you can "
-        "rewind/fast-forward within that window like a DVR. The buffer is capped at 1/8 of "
-        "system RAM, so a high-bitrate stream may hold less than this",
+        "rewind/fast-forward within that window like a DVR. The buffer is capped at 1/12 of "
+        "system RAM, and shrinks further while free memory is short, so a high-bitrate stream "
+        "may hold less than this",
     )
     parser.add_argument(
         "--disable-full-screen",

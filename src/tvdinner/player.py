@@ -23,7 +23,7 @@ from typing import Callable
 import mpv
 from PIL import Image, ImageChops
 
-from tvdinner.memstats import total_ram_bytes
+from tvdinner.memstats import available_ram_bytes, total_ram_bytes
 from tvdinner.redact import redact_resource_url
 
 logger = logging.getLogger(__name__)
@@ -157,10 +157,17 @@ _DOLBY_VISION_RPU_WARNING = "Multiple Dolby Vision RPUs found in one AU. Skippin
 _LIVE_BUFFER_BYTES_PER_MINUTE = 100 * 1024 * 1024
 _LIVE_BUFFER_FORWARD_HEADROOM_BYTES = 200 * 1024 * 1024
 _LIVE_BUFFER_BACK_RESERVE_BYTES = 100 * 1024 * 1024
-# The whole cache may use at most 1/8 of physical RAM, but a cap below
+# The whole cache may use at most 1/12 of physical RAM, but a cap below
 # 256MB would leave too little to be worth having.
-_LIVE_BUFFER_RAM_DIVISOR = 8
+_LIVE_BUFFER_RAM_DIVISOR = 12
 _LIVE_BUFFER_MIN_CAP_BYTES = 256 * 1024 * 1024
+# It may also use at most 1/4 of the RAM that is available, counting what
+# the cache already holds. This floor is lower: when other programs have
+# used up the machine, a short rewind beats being OOM-killed.
+_LIVE_BUFFER_AVAILABLE_DIVISOR = 4
+_LIVE_BUFFER_LOW_MEMORY_BYTES = 128 * 1024 * 1024
+# Smaller changes than this aren't worth resizing a running cache for.
+_LIVE_BUFFER_RESIZE_STEP_BYTES = 32 * 1024 * 1024
 
 # How long to keep the real stderr fd redirected *after* each file-loaded
 # event (see _suppress_hwdec_probe_stderr) -- the dlopen probing itself is
@@ -180,7 +187,9 @@ _HWDEC_PROBE_STDERR_POST_LOAD_SECONDS = 2.0
 _HWDEC_PROBE_STDERR_MAX_SUPPRESS_SECONDS = 20.0
 
 
-def live_buffer_mpv_options(minutes: float, total_ram: int | None = None) -> dict:
+def live_buffer_mpv_options(
+    minutes: float, total_ram: int | None = None, available_ram: int | None = None
+) -> dict:
     """mpv options sizing the demuxer cache to hold `minutes` of buffered
     live playback, for Player(**live_buffer_mpv_options(...)).
 
@@ -192,14 +201,19 @@ def live_buffer_mpv_options(minutes: float, total_ram: int | None = None) -> dic
     by default), so watching live still gets nearly all of it for rewind.
     The back side must stay non-zero or mpv won't lend it anything.
 
-    The budget is also capped to a share of physical RAM (`total_ram`,
-    detected when not given), so on a small machine a high-bitrate stream
-    holds fewer than `minutes`."""
+    The budget is also capped to a share of physical RAM and of the RAM
+    available now (`total_ram`/`available_ram`, detected when not given),
+    so on a small or busy machine a high-bitrate stream holds fewer than
+    `minutes`. Player.resize_live_buffer keeps it current afterwards."""
     if total_ram is None:
         total_ram = total_ram_bytes()
+    if available_ram is None:
+        available_ram = available_ram_bytes()
     budget = round(minutes * _LIVE_BUFFER_BYTES_PER_MINUTE) + _LIVE_BUFFER_FORWARD_HEADROOM_BYTES
     if total_ram:
         budget = min(budget, max(total_ram // _LIVE_BUFFER_RAM_DIVISOR, _LIVE_BUFFER_MIN_CAP_BYTES))
+    if available_ram is not None:
+        budget = min(budget, max(available_ram // _LIVE_BUFFER_AVAILABLE_DIVISOR, _LIVE_BUFFER_LOW_MEMORY_BYTES))
     back_bytes = min(_LIVE_BUFFER_BACK_RESERVE_BYTES, budget // 4)
     return {
         "demuxer_max_back_bytes": back_bytes,
@@ -866,6 +880,28 @@ class Player:
             "forward": int(state.get("fw-bytes") or 0),
             "ranges": len(state.get("seekable-ranges") or ()),
         }
+
+    def resize_live_buffer(self, minutes: float) -> int | None:
+        """Re-size the demuxer cache for the RAM available now, since other
+        programs can use up the machine hours into a session. mpv drops
+        the oldest rewind data straight away when the limit shrinks.
+        Returns the new budget in bytes, or None if it was left alone."""
+        available = available_ram_bytes()
+        if available is None:
+            return None
+        # The cache's own memory is ours to keep, so it counts as
+        # available; otherwise a filling cache would shrink its own limit.
+        options = live_buffer_mpv_options(minutes, available_ram=available + self.cache_stats().get("total", 0))
+        budget = options["demuxer_max_bytes"] + options["demuxer_max_back_bytes"]
+        forward, back = self._mpv.demuxer_max_bytes, self._mpv.demuxer_max_back_bytes
+        if forward is None or back is None:  # mpv has shut down
+            return None
+        current = forward + back
+        if abs(budget - current) < _LIVE_BUFFER_RESIZE_STEP_BYTES:
+            return None
+        self._mpv.demuxer_max_back_bytes = options["demuxer_max_back_bytes"]
+        self._mpv.demuxer_max_bytes = options["demuxer_max_bytes"]
+        return budget
 
     def set_video_aspect(self, ratio: str | None) -> None:
         """Override the video's display aspect ratio (e.g. '4:3', '16:9',

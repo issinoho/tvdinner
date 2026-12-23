@@ -39,27 +39,51 @@ class _Mallinfo2(ctypes.Structure):
     ]
 
 
+def _windows_memory_status():
+    class _MemoryStatusEx(ctypes.Structure):
+        _fields_ = [("dwLength", ctypes.c_uint32), ("dwMemoryLoad", ctypes.c_uint32)] + [
+            (name, ctypes.c_uint64)
+            for name in (
+                "ullTotalPhys", "ullAvailPhys", "ullTotalPageFile", "ullAvailPageFile",
+                "ullTotalVirtual", "ullAvailVirtual", "ullAvailExtendedVirtual",
+            )
+        ]
+
+    status = _MemoryStatusEx()
+    status.dwLength = ctypes.sizeof(status)
+    return status if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)) else None
+
+
 def total_ram_bytes() -> int | None:
     """Physical RAM, or None if the platform won't say."""
     try:
         if sys.platform == "win32":
-
-            class _MemoryStatusEx(ctypes.Structure):
-                _fields_ = [("dwLength", ctypes.c_uint32), ("dwMemoryLoad", ctypes.c_uint32)] + [
-                    (name, ctypes.c_uint64)
-                    for name in (
-                        "ullTotalPhys", "ullAvailPhys", "ullTotalPageFile", "ullAvailPageFile",
-                        "ullTotalVirtual", "ullAvailVirtual", "ullAvailExtendedVirtual",
-                    )
-                ]
-
-            status = _MemoryStatusEx()
-            status.dwLength = ctypes.sizeof(status)
-            if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
-                return None
-            return status.ullTotalPhys or None
+            status = _windows_memory_status()
+            return (status.ullTotalPhys or None) if status else None
         total = os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE")
         return total if total > 0 else None
+    except (AttributeError, OSError, ValueError):
+        return None
+
+
+def parse_mem_available(text: str) -> int | None:
+    """MemAvailable from /proc/meminfo, in bytes."""
+    for line in text.splitlines():
+        name, _, value = line.partition(":")
+        fields = value.split()
+        if name == "MemAvailable" and fields and fields[0].isdigit():
+            return int(fields[0]) * 1024
+    return None
+
+
+def available_ram_bytes() -> int | None:
+    """RAM that can be used right now without swapping, or None if the
+    platform won't say."""
+    try:
+        if sys.platform == "win32":
+            status = _windows_memory_status()
+            return status.ullAvailPhys if status else None
+        return parse_mem_available(Path("/proc/meminfo").read_text())
     except (AttributeError, OSError, ValueError):
         return None
 
