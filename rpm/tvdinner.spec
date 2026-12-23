@@ -1,5 +1,5 @@
 Name:           tvdinner
-Version:        1.47.5
+Version:        1.47.6
 Release:        1%{?dist}
 Summary:        IPTV player with M3U/XMLTV EPG integration
 
@@ -95,6 +95,11 @@ desktop-file-validate %{buildroot}%{_datadir}/applications/%{name}.desktop
 %license LICENSE
 
 %changelog
+* Wed Dec 23 2026 Iain Smith <iain@issinoho.com> - 1.47.6-1
+- Fit the live buffer to available memory. It is capped at 1/12 of system
+  RAM instead of 1/8, and shrinks while other programs are using up memory,
+  so tvdinner is less likely to be killed on a machine with little RAM.
+
 * Fri Dec 04 2026 Iain Smith <iain@issinoho.com> - 1.47.5-1
 - Fix memory growth in long live sessions. Memory freed by each channel
   switch or reconnect was kept rather than reused or returned to the
