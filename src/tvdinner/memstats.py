@@ -66,14 +66,36 @@ def total_ram_bytes() -> int | None:
         return None
 
 
-def parse_mem_available(text: str) -> int | None:
-    """MemAvailable from /proc/meminfo, in bytes."""
+def parse_meminfo(text: str) -> dict[str, int]:
+    """/proc/meminfo as {field: bytes}, skipping lines that don't parse."""
+    info: dict[str, int] = {}
     for line in text.splitlines():
         name, _, value = line.partition(":")
         fields = value.split()
-        if name == "MemAvailable" and fields and fields[0].isdigit():
-            return int(fields[0]) * 1024
-    return None
+        if len(fields) == 2 and fields[0].isdigit() and fields[1] == "kB":
+            info[name] = int(fields[0]) * 1024
+    return info
+
+
+def usable_ram(meminfo: dict[str, int]) -> int | None:
+    """MemAvailable less the kernel's "reclaimable" memory, in bytes.
+
+    MemAvailable counts nearly all of that as free for the taking, but it
+    isn't when something still holds the objects: a leak during playback
+    grew slab to 4.7GB, MemAvailable went on reporting 3.4GB, and tvdinner
+    was OOM-killed with its cache limit never lowered."""
+    available = meminfo.get("MemAvailable")
+    if available is None:
+        return None
+    reclaimable = meminfo.get("KReclaimable", meminfo.get("SReclaimable", 0))
+    return max(available - reclaimable, 0)
+
+
+def _read_meminfo() -> dict[str, int]:
+    try:
+        return parse_meminfo(Path("/proc/meminfo").read_text())
+    except (OSError, UnicodeDecodeError):
+        return {}
 
 
 def available_ram_bytes() -> int | None:
@@ -83,9 +105,40 @@ def available_ram_bytes() -> int | None:
         if sys.platform == "win32":
             status = _windows_memory_status()
             return status.ullAvailPhys if status else None
-        return parse_mem_available(Path("/proc/meminfo").read_text())
+        return usable_ram(_read_meminfo())
     except (AttributeError, OSError, ValueError):
         return None
+
+
+def system_stats() -> dict[str, int]:
+    """Machine-wide figures: usable RAM and the kernel's slab memory, which
+    no per-process figure includes. Empty off Linux."""
+    info = _read_meminfo()
+    stats = {"usable": usable_ram(info), "slab": info.get("Slab")}
+    return {name: value for name, value in stats.items() if value is not None}
+
+
+class SlabGrowthTracker:
+    """Notices kernel slab memory climbing over a session. update() returns
+    the growth since the session's low point each time slab has risen by
+    another `step` bytes, else None."""
+
+    def __init__(self, step: int = 512 * _MB) -> None:
+        self._step = step
+        self._low: int | None = None
+        self._reported = 0
+
+    def update(self, slab: int | None) -> int | None:
+        if slab is None:
+            return None
+        if self._low is None or slab < self._low:
+            self._low = self._reported = slab
+        # Memory given back can be warned about again if it regrows.
+        self._reported = min(self._reported, slab)
+        if slab - self._reported < self._step:
+            return None
+        self._reported = slab
+        return slab - self._low
 
 
 def parse_proc_status(text: str) -> dict[str, int]:
@@ -159,9 +212,11 @@ def release_free_heap() -> bool:
     return True
 
 
-def format_memory_line(process: dict[str, int], heap: dict[str, int], cache: dict[str, int]) -> str:
+def format_memory_line(
+    process: dict[str, int], heap: dict[str, int], cache: dict[str, int], system: dict[str, int] | None = None
+) -> str:
     parts = []
-    for prefix, stats in (("", process), ("heap ", heap), ("cache ", cache)):
+    for prefix, stats in (("", process), ("heap ", heap), ("cache ", cache), ("system ", system or {})):
         for name, value in stats.items():
             text = str(value) if name in ("threads", "ranges") else f"{value / _MB:.0f}MB"
             parts.append(f"{prefix}{name}={text}")

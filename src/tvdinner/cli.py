@@ -74,7 +74,15 @@ from tvdinner.history import DEFAULT_HISTORY_PATH, HistoryEntry, HistoryKind, ap
 from tvdinner.localfile import guess_movie_title_year
 from tvdinner.log import DEFAULT_LOG_PATH, close_logging, configure_logging
 from tvdinner.m3u import Channel, Playlist, load_playlist, looks_like_m3u_path
-from tvdinner.memstats import format_memory_line, heap_stats, limit_malloc_arenas, process_stats, release_free_heap
+from tvdinner.memstats import (
+    SlabGrowthTracker,
+    format_memory_line,
+    heap_stats,
+    limit_malloc_arenas,
+    process_stats,
+    release_free_heap,
+    system_stats,
+)
 from tvdinner.movietitle import guess_title_year, title_search_candidates
 from tvdinner.overlay import (
     DEFAULT_IMAGE_CACHE_DIR,
@@ -2718,6 +2726,7 @@ def play_stream(
                 return
 
     def _memory_log_loop() -> None:
+        slab_tracker = SlabGrowthTracker()
         while not memory_log_stop_event.wait(_MEMORY_LOG_SECONDS):
             try:
                 resized = player.resize_live_buffer(live_buffer_minutes)
@@ -2726,7 +2735,18 @@ def play_stream(
                 # Before the figures, so rss shows what is really held.
                 # heap free still counts the pages handed back.
                 release_free_heap()
-                logger.info("Memory: %s", format_memory_line(process_stats(), heap_stats(), player.cache_stats()))
+                system = system_stats()
+                logger.info(
+                    "Memory: %s", format_memory_line(process_stats(), heap_stats(), player.cache_stats(), system)
+                )
+                slab_growth = slab_tracker.update(system.get("slab"))
+                if slab_growth is not None:
+                    logger.warning(
+                        "Kernel slab memory is up %.0fMB this session, to %.0fMB. If it keeps climbing "
+                        "during playback, restarting tvdinner should release it",
+                        slab_growth / 1024**2,
+                        system["slab"] / 1024**2,
+                    )
             except Exception:
                 logger.exception("Error while logging memory use")
 
