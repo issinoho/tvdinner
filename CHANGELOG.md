@@ -2,6 +2,10 @@
 
 All notable changes to tvdinner are documented in this file.
 
+## 1.47.7 - Thu, 24 Dec 2026
+
+- **The live buffer now shrinks when the kernel's own memory use builds up.** Memory the system reported as reclaimable was counted as free even when it could not be freed, so the buffer stayed large and tvdinner could still be killed. The log now also records kernel memory use once a minute, and warns when it keeps growing. Kernel memory can still build up during long sessions on some channels; restarting tvdinner releases it.
+
 ## 1.47.6 - Wed, 23 Dec 2026
 
 - **The live buffer adapts to how much memory is free.** It is now capped at 1/12 of system RAM instead of 1/8, and is re-checked once a minute: when other programs use up memory, it shrinks (to no less than 128 MB) and grows back later. Before, tvdinner could be killed by the system on a busy machine with little RAM. High-bitrate channels may hold a shorter rewind or pause.

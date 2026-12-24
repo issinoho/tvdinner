@@ -1,5 +1,5 @@
 Name:           tvdinner
-Version:        1.47.6
+Version:        1.47.7
 Release:        1%{?dist}
 Summary:        IPTV player with M3U/XMLTV EPG integration
 
@@ -95,6 +95,12 @@ desktop-file-validate %{buildroot}%{_datadir}/applications/%{name}.desktop
 %license LICENSE
 
 %changelog
+* Thu Dec 24 2026 Iain Smith <iain@issinoho.com> - 1.47.7-1
+- Shrink the live buffer when kernel memory builds up. Reclaimable kernel
+  memory was counted as free even when it could not be freed, so the buffer
+  stayed large and tvdinner could be killed. The log now also records kernel
+  memory use, and warns when it keeps growing.
+
 * Wed Dec 23 2026 Iain Smith <iain@issinoho.com> - 1.47.6-1
 - Fit the live buffer to available memory. It is capped at 1/12 of system
   RAM instead of 1/8, and shrinks while other programs are using up memory,
